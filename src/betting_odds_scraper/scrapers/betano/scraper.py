@@ -7,13 +7,13 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 from betting_odds_scraper.logger import get_logger
 from betting_odds_scraper.scrapers.betano.parser import (
-    extract_initial_state_from_html,
     extract_rows_from_initial_state,
 )
 from betting_odds_scraper.scrapers.betano.selectors import (
     COOKIE_ACCEPT_XPATHS,
 )
 from betting_odds_scraper.scrapers.betano.url_builder import build_betano_league_url
+from betting_odds_scraper.scrapers.exceptions import PageStructureChangedError
 
 
 class BetanoScraper:
@@ -50,11 +50,9 @@ class BetanoScraper:
             self.site_config.browser.wait_after_overlay_dismiss_min_seconds,
             self.site_config.browser.wait_after_overlay_dismiss_max_seconds,
         )
-        self._wait_for_page_ready(target.name)
+        initial_state = self._wait_for_page_ready(target.name)
 
         try:
-            html = self.driver.page_source
-            initial_state = extract_initial_state_from_html(html)
             parsed_rows = extract_rows_from_initial_state(
                 initial_state=initial_state,
                 site_name=self.site_config.site,
@@ -89,8 +87,29 @@ class BetanoScraper:
 
     def _wait_for_page_ready(self, target_name, timeout=25):
         wait = WebDriverWait(self.driver, timeout)
-        wait.until(lambda driver: 'window["initial_state"]' in driver.page_source)
+        result = wait.until(
+            lambda driver: driver.execute_script(
+                """
+                if (window.__initialStateError__) {
+                    return {error: String(window.__initialStateError__)};
+                }
+                if (window.initial_state == null) {
+                    return null;
+                }
+                return {state: window.initial_state};
+                """
+            )
+        )
+        if result.get("error"):
+            raise PageStructureChangedError(
+                f"Betano initial_state failed to load: {result['error']}"
+            )
+        initial_state = result.get("state")
+        data = initial_state.get("data") if isinstance(initial_state, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("blocks"), list):
+            raise PageStructureChangedError("Invalid Betano initial_state structure")
         self.logger.info("Page ready for target=%s using initial_state", target_name)
+        return initial_state
 
     def _save_debug_artifacts(self, target_name):
         self.debug_dir.mkdir(parents=True, exist_ok=True)

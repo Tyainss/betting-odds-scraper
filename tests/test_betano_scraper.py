@@ -38,21 +38,29 @@ def test_scrape_reads_state_loaded_by_javascript(monkeypatch):
     event = {
         "name": "Home - Away",
         "startTime": 1772974800000,
-        "markets": [{
-            "type": "MRES",
-            "selections": [
-                {"name": "1", "price": 1.44},
-                {"name": "X", "price": 4.55},
-                {"name": "2", "price": 6.2},
-            ],
-        }],
+        "markets": [
+            {
+                "type": "MRES",
+                "selections": [
+                    {"name": "1", "price": 1.44},
+                    {"name": "X", "price": 4.55},
+                    {"name": "2", "price": 6.2},
+                ],
+            }
+        ],
     }
     scraper = make_scraper(FakeDriver({"data": {"blocks": [{"events": [event]}]}}))
     monkeypatch.setattr(scraper, "_dismiss_overlays", lambda: None)
     target = SimpleNamespace(
-        name="league", target_id="league", sport_id="football",
-        country_id="portugal", league_id="league", sport_slug="futebol",
-        country_slug="portugal", league_slug="league", source_league_id=1,
+        name="league",
+        target_id="league",
+        sport_id="football",
+        country_id="portugal",
+        league_id="league",
+        sport_slug="futebol",
+        country_slug="portugal",
+        league_slug="league",
+        source_league_id=1,
     )
 
     rows = scraper.scrape_target_url(target, "https://example.com/league")

@@ -2,18 +2,22 @@ import random
 import time
 from pathlib import Path
 
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
 from betting_odds_scraper.logger import get_logger
 from betting_odds_scraper.scrapers.betano.parser import (
-    extract_initial_state_from_html,
     extract_rows_from_initial_state,
 )
 from betting_odds_scraper.scrapers.betano.selectors import (
     COOKIE_ACCEPT_XPATHS,
 )
 from betting_odds_scraper.scrapers.betano.url_builder import build_betano_league_url
+from betting_odds_scraper.scrapers.exceptions import (
+    PageStructureChangedError,
+    TransientNavigationError,
+)
 
 
 class BetanoScraper:
@@ -35,26 +39,24 @@ class BetanoScraper:
         self.logger.info("Scraping target=%s url=%s", target.name, url)
 
         try:
-            self.driver.get(url)
-        except Exception:
-            self._save_debug_artifacts(target.name)
-            raise
+            try:
+                self.driver.get(url)
+            except TimeoutException as exc:
+                raise TransientNavigationError(
+                    f"Betano page did not load for target={target.name}"
+                ) from exc
 
-        self._wait_for_page_ready(target.name)
-        self._sleep_random(
-            self.site_config.browser.wait_after_load_min_seconds,
-            self.site_config.browser.wait_after_load_max_seconds,
-        )
-        self._dismiss_overlays()
-        self._sleep_random(
-            self.site_config.browser.wait_after_overlay_dismiss_min_seconds,
-            self.site_config.browser.wait_after_overlay_dismiss_max_seconds,
-        )
-        self._wait_for_page_ready(target.name)
+            self._sleep_random(
+                self.site_config.browser.wait_after_load_min_seconds,
+                self.site_config.browser.wait_after_load_max_seconds,
+            )
+            self._dismiss_overlays()
+            self._sleep_random(
+                self.site_config.browser.wait_after_overlay_dismiss_min_seconds,
+                self.site_config.browser.wait_after_overlay_dismiss_max_seconds,
+            )
+            initial_state = self._wait_for_page_ready(target.name)
 
-        try:
-            html = self.driver.page_source
-            initial_state = extract_initial_state_from_html(html)
             parsed_rows = extract_rows_from_initial_state(
                 initial_state=initial_state,
                 site_name=self.site_config.site,
@@ -87,18 +89,46 @@ class BetanoScraper:
             except Exception:
                 continue
 
-    def _wait_for_page_ready(self, target_name, timeout=25):
-        wait = WebDriverWait(self.driver, timeout)
-        wait.until(lambda driver: 'window["initial_state"]' in driver.page_source)
+    def _wait_for_page_ready(self, target_name):
+        wait = WebDriverWait(
+            self.driver, self.site_config.browser.page_load_timeout_seconds
+        )
+        try:
+            result = wait.until(
+                lambda driver: driver.execute_script(
+                    """
+                    if (window.__initialStateError__) {
+                        return {error: String(window.__initialStateError__)};
+                    }
+                    if (window.initial_state == null) {
+                        return null;
+                    }
+                    return {state: window.initial_state};
+                    """
+                )
+            )
+        except TimeoutException as exc:
+            raise TransientNavigationError(
+                f"Betano initial_state did not become ready for target={target_name}"
+            ) from exc
+
+        if result.get("error"):
+            raise TransientNavigationError(
+                f"Betano initial_state failed to load: {result['error']}"
+            )
+        initial_state = result.get("state")
+        data = initial_state.get("data") if isinstance(initial_state, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("blocks"), list):
+            raise PageStructureChangedError("Invalid Betano initial_state structure")
         self.logger.info("Page ready for target=%s using initial_state", target_name)
+        return initial_state
 
     def _save_debug_artifacts(self, target_name):
-        self.debug_dir.mkdir(parents=True, exist_ok=True)
-
-        screenshot_path = self.debug_dir / f"{target_name}.png"
-        html_path = self.debug_dir / f"{target_name}.html"
+        screenshot_path = self.debug_dir / f"{self.site_name}_{target_name}.png"
+        html_path = self.debug_dir / f"{self.site_name}_{target_name}.html"
 
         try:
+            self.debug_dir.mkdir(parents=True, exist_ok=True)
             self.driver.save_screenshot(str(screenshot_path))
             html_path.write_text(self.driver.page_source, encoding="utf-8")
             self.logger.info("Saved debug artifacts for target=%s", target_name)

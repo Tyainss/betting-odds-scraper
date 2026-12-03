@@ -1,22 +1,4 @@
-from betting_odds_scraper.scrapers.betano.parser import (
-    extract_initial_state_from_html,
-    extract_rows_from_initial_state,
-)
-
-
-def test_extract_initial_state_from_html():
-    html = """
-    <html>
-      <body>
-        <script>
-          window["initial_state"] = {"data": {"blocks": []}}
-        </script>
-      </body>
-    </html>
-    """
-
-    initial_state = extract_initial_state_from_html(html)
-    assert initial_state["data"]["blocks"] == []
+from betting_odds_scraper.scrapers.betano.parser import extract_rows_from_initial_state
 
 
 def test_extract_rows_from_initial_state():

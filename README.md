@@ -65,8 +65,7 @@ Site-specific:
 **Betano**
 
 * loads the league page with Selenium
-* reads `driver.page_source`
-* extracts `window["initial_state"]`
+* reads the loaded `window.initial_state` object from the browser
 * parses structured event / market / selection data
 
 **Betclic**

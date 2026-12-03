@@ -1,14 +1,7 @@
-import json
-import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from betting_odds_scraper.models import OddsRow
-
-INITIAL_STATE_PATTERN = re.compile(
-    r'window\["initial_state"\]\s*=\s*(\{.*?\})\s*</script>',
-    re.DOTALL,
-)
 
 
 def _get_zoneinfo(timezone_name):
@@ -24,14 +17,6 @@ def _parse_start_time_millis(start_time_millis, source_timezone):
     utc_dt = datetime.fromtimestamp(start_time_millis / 1000, tz=timezone.utc)
     local_dt = utc_dt.astimezone(source_tz)
     return local_dt.astimezone(timezone.utc)
-
-
-def extract_initial_state_from_html(html):
-    match = INITIAL_STATE_PATTERN.search(html)
-    if not match:
-        raise ValueError("Could not find window['initial_state'] in page source")
-
-    return json.loads(match.group(1))
 
 
 def _extract_match_result_prices(event):
